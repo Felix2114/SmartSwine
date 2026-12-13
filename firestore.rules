@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(data) { return signedIn() && data.user_id == request.auth.uid; }
+
+    match /users/{userId} {
+      allow read, write: if signedIn() && request.auth.uid == userId;
+    }
+
+    match /prediction_logs/{predictionId} {
+      allow read: if signedIn() && (owner(resource.data) || resource.data.get('shared', false) == true);
+      allow create: if signedIn()
+        && request.resource.data.user_id == request.auth.uid
+        && request.resource.data.get('shared', false) == false
+        && (!('image_path' in request.resource.data) ||
+            request.resource.data.image_path == 'prediction_images/' + request.auth.uid + '/' + predictionId);
+      allow update: if owner(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shared'])
+        && request.resource.data.shared is bool
+        && (!request.resource.data.shared ||
+            resource.data.get('image_path', '') == 'prediction_images/' + request.auth.uid + '/' + predictionId);
+      allow delete: if owner(resource.data);
+    }
+  }
+}
