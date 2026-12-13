@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'login_page.dart';
 
 // Colores base
 const Color _primaryColor = Color.fromARGB(255, 243, 33, 205);
@@ -46,57 +45,57 @@ class SettingsPage extends StatelessWidget {
   }
 
   // ---------------- PERFIL ----------------
-Widget _buildProfileCard() {
-  final userName = FirebaseAuth.instance.currentUser?.displayName ?? "Usuario";
+  Widget _buildProfileCard() {
+    final userName =
+        FirebaseAuth.instance.currentUser?.displayName ?? "Usuario";
 
-  return Container(
-    padding: const EdgeInsets.symmetric(vertical: 25, horizontal: 15),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(20),
-      boxShadow: [
-        BoxShadow(
-          color: _primaryColor.withOpacity(0.15),
-          blurRadius: 15,
-          offset: const Offset(0, 8),
-        ),
-      ],
-    ),
-    child: Row(
-      children: [
-        CircleAvatar(
-          radius: 40,
-          backgroundColor: _primaryColor.withOpacity(0.85),
-          child: const Icon(Icons.person, size: 45, color: Colors.white),
-        ),
-        const SizedBox(width: 15),
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 25, horizontal: 15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: _primaryColor.withValues(alpha: 0.15),
+            blurRadius: 15,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 40,
+            backgroundColor: _primaryColor.withValues(alpha: 0.85),
+            child: const Icon(Icons.person, size: 45, color: Colors.white),
+          ),
+          const SizedBox(width: 15),
 
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              userName,
-              style: GoogleFonts.poppins(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                userName,
+                style: GoogleFonts.poppins(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            ),
-            Text(
-              '@${userName.toLowerCase().replaceAll(" ", "")}',
-              style: GoogleFonts.poppins(
-                fontSize: 15,
-                color: Colors.grey.shade600,
+              Text(
+                '@${userName.toLowerCase().replaceAll(" ", "")}',
+                style: GoogleFonts.poppins(
+                  fontSize: 15,
+                  color: Colors.grey.shade600,
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
 
-        const Spacer(),
-      ],
-    ),
-  );
-}
-
+          const Spacer(),
+        ],
+      ),
+    );
+  }
 
   // ---------------- BOTÓN ACERCA DE ----------------
   Widget _aboutButton(BuildContext context) {
@@ -106,7 +105,7 @@ Widget _buildProfileCard() {
         borderRadius: BorderRadius.circular(15),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withValues(alpha: 0.06),
             blurRadius: 10,
             offset: const Offset(0, 5),
           ),
@@ -116,7 +115,7 @@ Widget _buildProfileCard() {
         leading: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: _primaryColor.withOpacity(0.10),
+            color: _primaryColor.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(10),
           ),
           child: const Icon(Icons.info_outline, color: _primaryColor, size: 26),
@@ -194,54 +193,41 @@ Widget _buildProfileCard() {
   }
 
   // ---------------- BOTÓN DE CERRAR SESIÓN ----------------
- // ---------------- BOTÓN DE CERRAR SESIÓN ----------------
-Widget _logoutButton(BuildContext context) {
-  return Container(
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(15),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withOpacity(0.06),
-          blurRadius: 10,
-          offset: const Offset(0, 5),
-        ),
-      ],
-    ),
-    child: ListTile(
-      leading: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: Colors.red.withOpacity(0.10),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: const Icon(Icons.logout_rounded, color: Colors.red, size: 26),
+  // ---------------- BOTÓN DE CERRAR SESIÓN ----------------
+  Widget _logoutButton(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
-      title: Text(
-        "Cerrar Sesión",
-        style: GoogleFonts.poppins(
-          fontWeight: FontWeight.w600,
-          fontSize: 17,
-          color: Colors.black87,
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: Colors.red.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: const Icon(Icons.logout_rounded, color: Colors.red, size: 26),
         ),
+        title: Text(
+          "Cerrar Sesión",
+          style: GoogleFonts.poppins(
+            fontWeight: FontWeight.w600,
+            fontSize: 17,
+            color: Colors.black87,
+          ),
+        ),
+        onTap: () async {
+          await FirebaseAuth.instance.signOut();
+        },
       ),
-      onTap: () async {
-        await FirebaseAuth.instance.signOut();
-
-        if (context.mounted) {
-          Navigator.pushAndRemoveUntil(
-            context,
-            MaterialPageRoute(builder: (context) => const LoginPage()),
-            (Route<dynamic> route) => false,
-          );
-        }
-      },
-    ),
-  );
+    );
+  }
 }
-
-
-
-}
-
-

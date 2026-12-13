@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import 'start_page.dart';
 import 'create_page.dart';
 import 'password_page.dart';
 
@@ -20,6 +19,13 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final TextEditingController emailController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +50,7 @@ class _LoginPageState extends State<LoginPage> {
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.3),
+                            color: Colors.black.withValues(alpha: 0.3),
                             blurRadius: 15,
                           ),
                         ],
@@ -73,8 +79,7 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 8),
               Text(
                 "Inicia sesión para acceder a tus análisis.",
-                style:
-                    GoogleFonts.poppins(fontSize: 15, color: Colors.black54),
+                style: GoogleFonts.poppins(fontSize: 15, color: Colors.black54),
               ),
 
               const SizedBox(height: 40),
@@ -109,17 +114,11 @@ class _LoginPageState extends State<LoginPage> {
                           try {
                             await FirebaseAuth.instance
                                 .signInWithEmailAndPassword(
-                              email: email,
-                              password: password,
-                            );
-
-                            Navigator.pushReplacement(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const StartPage(),
-                              ),
-                            );
+                                  email: email,
+                                  password: password,
+                                );
                           } catch (e) {
+                            if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text("Error: ${e.toString()}"),
@@ -173,9 +172,7 @@ class _LoginPageState extends State<LoginPage> {
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (context) => const CreatePage(),
-                    ),
+                    MaterialPageRoute(builder: (context) => const CreatePage()),
                   );
                 },
                 child: Text(
@@ -221,16 +218,10 @@ class _LoginPageState extends State<LoginPage> {
         contentPadding: const EdgeInsets.symmetric(vertical: 15),
         isDense: true,
         enabledBorder: UnderlineInputBorder(
-          borderSide: BorderSide(
-            color: Colors.grey.shade400,
-            width: 1.5,
-          ),
+          borderSide: BorderSide(color: Colors.grey.shade400, width: 1.5),
         ),
         focusedBorder: const UnderlineInputBorder(
-          borderSide: BorderSide(
-            color: _primaryColor,
-            width: 2.5,
-          ),
+          borderSide: BorderSide(color: _primaryColor, width: 2.5),
         ),
       ),
     );

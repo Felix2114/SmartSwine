@@ -1,0 +1,24 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function validImage() {
+      return request.resource.size > 0 && request.resource.size <= 12 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+    match /prediction_images/{userId}/{predictionId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create, update: if signedIn() && request.auth.uid == userId && validImage();
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+    match /shared_prediction_images/{userId}/{predictionId} {
+      function sharedRecord() {
+        let record = firestore.get(/databases/(default)/documents/prediction_logs/$(predictionId));
+        return record.data.user_id == userId && record.data.get('shared', false) == true;
+      }
+      allow read: if signedIn() && (request.auth.uid == userId || sharedRecord());
+      allow create, update: if signedIn() && request.auth.uid == userId && validImage();
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+  }
+}

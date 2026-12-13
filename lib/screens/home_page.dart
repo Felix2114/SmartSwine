@@ -1,239 +1,321 @@
-import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 
+import '../models/prediction_record.dart';
+import '../services/prediction_service.dart';
+import 'chat_page.dart';
+import 'data_page.dart';
+import 'prediction_image.dart';
 
-void main() {
-  runApp(const MyAnimatedApp());
-}
+const _pink = Color(0xffd92c9b);
+const _ink = Color(0xff492d3f);
 
-class MyAnimatedApp extends StatelessWidget {
-  const MyAnimatedApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: "Poke App",
-      theme: ThemeData(
-        textTheme: GoogleFonts.poppinsTextTheme(),
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color.fromARGB(255, 243, 33, 205)),
-        useMaterial3: true,
-      ),
-      home: const FunHomePage(),
-    );
-  }
-}
-
-class FunHomePage extends StatelessWidget {
+class FunHomePage extends StatefulWidget {
   const FunHomePage({super.key});
+  @override
+  State<FunHomePage> createState() => _FunHomePageState();
+}
 
-  final Color _primaryColor = const Color.fromARGB(255, 243, 33, 205);
-  final Color _secondaryGreen = const Color.fromARGB(255, 59, 201, 100); 
-
-
-  final List<String> _imagePaths = const [
-    "assets/image1.jpg",
-    "assets/image2.png",
-    "assets/image3.jpg",
-    "assets/image4.jpeg",
-    "assets/image5.png",
-    "assets/image6.jpg",
-  ];
+class _FunHomePageState extends State<FunHomePage> {
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _mine;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _community;
+  @override
+  void initState() {
+    super.initState();
+    final service = PredictionService();
+    _mine = service.myPredictions(limit: 30);
+    _community = service.sharedPredictions();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final userName = FirebaseAuth.instance.currentUser?.displayName ?? "Usuario";
-
+    final name = FirebaseAuth.instance.currentUser?.displayName?.trim();
     return Scaffold(
-      backgroundColor: const Color(0xfff8e8ff),
+      backgroundColor: const Color(0xfffff3f8),
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        "¡Hola $userName!",
-                        style: GoogleFonts.poppins(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          color: _primaryColor,
-                        ),
-                      ),
-                      Text(
-                        "¿Listo para explorar?",
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          color: Colors.black54,
-                        ),
-                      ),
-                    ],
-                  ),
-                  ClipOval(
-                    child: Image.asset(
-                      "assets/logoSmartSwine.jpeg", 
-                      width: 60,
-                      height: 60,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
-                        return Container(
-                          width: 60,
-                          height: 60,
-                          color: Colors.grey[300],
-                          child: const Icon(Icons.error, color: Colors.red),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            
-            const SizedBox(height: 15),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                "Nuestra Galería Visual",
-                style: GoogleFonts.poppins(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.black87,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 15),
-
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 30),
+              children: [
+                Row(
                   children: [
-                    _ImageCarouselRow(
-                      title: "Vistos Recientemente",
-                      imagePaths: _imagePaths.sublist(0, 3),
-                      accentColor: _primaryColor,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '¡Hola ${name == null || name.isEmpty ? 'porcicultor' : name}!',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _pink,
+                              fontSize: 27,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          const Text(
+                            '¿Listo para explorar?',
+                            style: TextStyle(
+                              color: Color(0xff7e6874),
+                              fontSize: 15,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    
-                    _ImageCarouselRow(
-                      title: "Exploraciones Populares",
-                      imagePaths: _imagePaths.sublist(1, 4),
-                      accentColor: _secondaryGreen,
+                    ClipOval(
+                      child: Image.asset(
+                        'assets/logoSmartSwine.jpeg',
+                        width: 62,
+                        height: 62,
+                        fit: BoxFit.cover,
+                      ),
                     ),
-                    
-                    _ImageCarouselRow(
-                      title: "Razas mas visualizadas",
-                      imagePaths: _imagePaths.sublist(2, 5),
-                      accentColor: _primaryColor,
-                    ),
-
-                    const SizedBox(height: 20),
                   ],
                 ),
-              ),
+                const SizedBox(height: 28),
+                Material(
+                  color: const Color(0xffba5274),
+                  borderRadius: BorderRadius.circular(24),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap:
+                        () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ChatPage(),
+                          ),
+                        ),
+                    child: Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(24),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xffb9486b), Color(0xffe58c9b)],
+                        ),
+                      ),
+                      child: const Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: Color(0x44ffffff),
+                            radius: 26,
+                            child: Icon(
+                              Icons.psychology_alt_outlined,
+                              color: Colors.white,
+                            ),
+                          ),
+                          SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Asistente de cerdos con IA',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                SizedBox(height: 5),
+                                Text(
+                                  'Consulta alimentación, sanidad y manejo porcino.',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: Colors.white,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 28),
+                const Text(
+                  'Nuestra galería',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 23,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Recuerdos de tus análisis y de la comunidad.',
+                  style: TextStyle(color: Color(0xff836d77)),
+                ),
+                const SizedBox(height: 25),
+                _GallerySection(
+                  title: 'Tus fotos recientes',
+                  subtitle:
+                      'Tus imágenes son privadas hasta que decidas compartirlas.',
+                  stream: _mine,
+                  empty:
+                      'Aún no tienes fotos guardadas. Realiza un análisis para comenzar.',
+                ),
+                const SizedBox(height: 28),
+                _GallerySection(
+                  title: 'Comunidad SmartSwine',
+                  subtitle: 'Fotos que otros usuarios decidieron compartir.',
+                  stream: _community,
+                  empty: 'Todavía no hay fotos compartidas por la comunidad.',
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _ImageCarouselRow extends StatelessWidget {
-  final String title;
-  final List<String> imagePaths;
-  final Color accentColor;
-
-  const _ImageCarouselRow({
+class _GallerySection extends StatelessWidget {
+  const _GallerySection({
     required this.title,
-    required this.imagePaths,
-    required this.accentColor,
+    required this.subtitle,
+    required this.stream,
+    required this.empty,
   });
-
+  final String title, subtitle, empty;
+  final Stream<QuerySnapshot<Map<String, dynamic>>> stream;
   @override
-  Widget build(BuildContext context) {
-    const double carouselHeight = 220.0;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 20, right: 20, top: 15, bottom: 8),
-          child: Text(
-            title,
-            style: GoogleFonts.poppins(
-              fontSize: 19,
-              fontWeight: FontWeight.w700,
-              color: accentColor,
-            ),
-          ),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        title,
+        style: const TextStyle(
+          color: _pink,
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
         ),
-
-        SizedBox(
-          height: carouselHeight,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            itemCount: imagePaths.length,
-            padding: const EdgeInsets.symmetric(horizontal: 15),
-            itemBuilder: (context, index) {
-              return Padding(
-                padding: const EdgeInsets.only(right: 15),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(18),
-                  child: Container(
-                    width: MediaQuery.of(context).size.width * 0.85,
-                    height: carouselHeight,
-                    decoration: BoxDecoration(
-                      color: Colors.grey[200],
-                      boxShadow: [
-                        BoxShadow(
-                          color: accentColor.withOpacity(0.2),
-                          blurRadius: 8,
-                          offset: const Offset(0, 4),
-                        )
-                      ],
-                    ),
-                    child: Image.asset(
-                      imagePaths[index],
-                      width: MediaQuery.of(context).size.width * 0.85,
-                      height: carouselHeight,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
-                        return Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.broken_image, color: Colors.red[400], size: 40),
-                              const SizedBox(height: 5),
-                              Text(
-                                "Error al cargar imagen",
-                                style: GoogleFonts.poppins(color: Colors.red[400]),
-                                textAlign: TextAlign.center,
-                              ),
-                              Text(
-                                "Path: ${imagePaths[index]}",
-                                style: GoogleFonts.poppins(color: Colors.red[300], fontSize: 10),
-                                textAlign: TextAlign.center,
-                              ),
-                            ],
+      ),
+      const SizedBox(height: 4),
+      Text(
+        subtitle,
+        style: const TextStyle(color: Color(0xff836d77), fontSize: 13),
+      ),
+      const SizedBox(height: 12),
+      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: stream,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const _GalleryMessage(
+              'No se pudo cargar la galería. Revisa la conexión o la configuración de Firebase.',
+            );
+          }
+          if (!snapshot.hasData) {
+            return const SizedBox(
+              height: 120,
+              child: Center(child: CircularProgressIndicator(color: _pink)),
+            );
+          }
+          final records =
+              snapshot.data!.docs
+                  .map(
+                    (doc) => PredictionRecord.fromFirestore(doc.id, doc.data()),
+                  )
+                  .where((record) => record.imagePath != null)
+                  .toList();
+          if (records.isEmpty) return _GalleryMessage(empty);
+          return SizedBox(
+            height: 210,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: records.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final record = records[index];
+                return SizedBox(
+                  width: 240,
+                  child: Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap:
+                          () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => DataPage(record: record),
+                            ),
                           ),
-                        );
-                      },
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          PredictionImage(record: record),
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.bottomCenter,
+                                end: Alignment.center,
+                                colors: [Colors.black87, Colors.transparent],
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: 14,
+                            bottom: 13,
+                            right: 14,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  record.stageLabel,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 17,
+                                  ),
+                                ),
+                                Text(
+                                  record.dateLabel,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
+                );
+              },
+            ),
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class _GalleryMessage extends StatelessWidget {
+  const _GalleryMessage(this.message);
+  final String message;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Text(
+      message,
+      style: const TextStyle(color: Color(0xff836d77), height: 1.4),
+    ),
+  );
 }

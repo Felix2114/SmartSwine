@@ -23,61 +23,84 @@ class _CreatePageState extends State<CreatePage> {
 
   bool loading = false;
 
+  @override
+  void dispose() {
+    nameCtrl.dispose();
+    emailCtrl.dispose();
+    passCtrl.dispose();
+    confirmCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> registerUser() async {
-  final name = nameCtrl.text.trim();
-  final email = emailCtrl.text.trim();
-  final pass = passCtrl.text.trim();
-  final confirm = confirmCtrl.text.trim();
-
-  if (name.isEmpty || email.isEmpty || pass.isEmpty || confirm.isEmpty) {
-    _showMessage("Por favor completa todos los campos.");
-    return;
-  }
-
-  if (pass != confirm) {
-    _showMessage("Las contraseñas no coinciden.");
-    return;
-  }
-
-  try {
+    final name = nameCtrl.text.trim();
+    final email = emailCtrl.text.trim();
+    final pass = passCtrl.text;
+    if (name.isEmpty ||
+        email.isEmpty ||
+        pass.isEmpty ||
+        confirmCtrl.text.isEmpty) {
+      _showMessage('Por favor completa todos los campos.');
+      return;
+    }
+    if (pass != confirmCtrl.text) {
+      _showMessage('Las contraseñas no coinciden.');
+      return;
+    }
     setState(() => loading = true);
-
-    // Crear usuario en Firebase Auth
-    final credential = await FirebaseAuth.instance
-        .createUserWithEmailAndPassword(email: email, password: pass);
-
-    // Guardar nombre en Auth (displayName)
-    await credential.user!.updateDisplayName(name);
-    await credential.user!.reload();
-
-    // =============================
-    //  GUARDAR NOMBRE EN FIRESTORE
-    // =============================
-    final uid = credential.user!.uid;
-
-    await FirebaseFirestore.instance.collection("users").doc(uid).set({
-      "name": name,
-      "email": email,
-      "createdAt": DateTime.now(),
-    });
-    // =============================
-
-    _showMessage("Cuenta creada correctamente 🎉");
-
-    Navigator.pop(context);
-
-  } on FirebaseAuthException catch (e) {
-    _showMessage(e.message ?? "Error desconocido");
-  } finally {
-    setState(() => loading = false);
+    try {
+      final credential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(email: email, password: pass);
+      var profileSaved = true;
+      try {
+        await credential.user!.updateDisplayName(name);
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(credential.user!.uid)
+            .set({
+              'name': name,
+              'email': email,
+              'createdAt': FieldValue.serverTimestamp(),
+            });
+      } catch (_) {
+        profileSaved = false;
+      }
+      // Firebase inicia sesión al crear una cuenta; cerrarla permite regresar al acceso.
+      await FirebaseAuth.instance.signOut();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder:
+            (context) => AlertDialog(
+              title: const Text('¡Cuenta creada!'),
+              content: Text(
+                profileSaved
+                    ? 'Tu cuenta está lista. Inicia sesión para continuar.'
+                    : 'Tu cuenta se creó, pero no se pudo guardar el perfil. Inicia sesión para continuar.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+      );
+      if (mounted) Navigator.pop(context);
+    } on FirebaseAuthException catch (e) {
+      if (mounted) _showMessage(e.message ?? 'No se pudo crear la cuenta.');
+    } catch (_) {
+      if (mounted) {
+        _showMessage('No se pudo completar el registro. Inténtalo de nuevo.');
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
-}
-
 
   void _showMessage(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg)),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -100,8 +123,11 @@ class _CreatePageState extends State<CreatePage> {
                         top: 25,
                         left: 10,
                         child: IconButton(
-                          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                              color: Colors.white, size: 28),
+                          icon: const Icon(
+                            Icons.arrow_back_ios_new_rounded,
+                            color: Colors.white,
+                            size: 28,
+                          ),
                           onPressed: () {
                             Navigator.pop(context);
                           },
@@ -116,13 +142,16 @@ class _CreatePageState extends State<CreatePage> {
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withOpacity(0.3),
+                                color: Colors.black.withValues(alpha: 0.3),
                                 blurRadius: 15,
                               ),
                             ],
                           ),
-                          child: const Icon(Icons.person_add_alt_1_rounded,
-                              size: 60, color: _secondaryGreen),
+                          child: const Icon(
+                            Icons.person_add_alt_1_rounded,
+                            size: 60,
+                            color: _secondaryGreen,
+                          ),
                         ),
                       ),
                     ],
@@ -197,16 +226,19 @@ class _CreatePageState extends State<CreatePage> {
                           ),
                           elevation: 8,
                         ),
-                        child: loading
-                            ? const CircularProgressIndicator(color: Colors.white)
-                            : Text(
-                                'REGISTRARSE',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
+                        child:
+                            loading
+                                ? const CircularProgressIndicator(
                                   color: Colors.white,
+                                )
+                                : Text(
+                                  'REGISTRARSE',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
                                 ),
-                              ),
                       ),
                     ),
                   ],
@@ -232,7 +264,10 @@ class _CreatePageState extends State<CreatePage> {
       obscureText: obscureText,
       keyboardType: keyboardType,
       style: GoogleFonts.poppins(
-          fontSize: 16, fontWeight: FontWeight.w600, color: Colors.black87),
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        color: Colors.black87,
+      ),
       cursorColor: _primaryColor,
       decoration: InputDecoration(
         hintText: hint,

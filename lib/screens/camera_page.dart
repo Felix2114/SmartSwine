@@ -1,18 +1,14 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:path/path.dart' as path;
 import 'package:http/http.dart' as http;
 import 'package:rflutter_alert/rflutter_alert.dart';
 
-import 'package:firebase_auth/firebase_auth.dart'; 
-import 'package:cloud_firestore/cloud_firestore.dart'; 
+import '../services/prediction_service.dart';
 
 const Color _primaryColor = Color.fromARGB(255, 243, 33, 205);
 const Color _secondaryGreen = Color.fromARGB(255, 30, 130, 76);
@@ -28,181 +24,113 @@ class CameraPage extends StatefulWidget {
 class _CameraPageState extends State<CameraPage> {
   final ImagePicker _picker = ImagePicker();
 
-  File? _imageFile;
+  Uint8List? _imageBytes;
+  String? _imageContentType;
   bool _isLoading = false;
-  String? _pathImg;
 
   // CAMBIO 1: URL CORREGIDA. Apuntando al endpoint "/predict" de tu app.py
-  final url = Uri.parse(
-    "https://smartswine-poke.onrender.com/predict",
-  );
-
-  // Los headers ya no son necesarios porque usaremos MultipartRequest
-  // final headers = {"Content-Type": "application/json"}; 
-  
-  Future<File> _saveFilePermanently(String imagePath) async {
-    final directory = await getApplicationDocumentsDirectory();
-    final name = path.basename(imagePath);
-    return File(imagePath).copy('${directory.path}/$name');
-  }
+  final url = Uri.parse("https://smartswine-poke.onrender.com/predict");
 
   Future<void> _pickAndPredictImage(ImageSource source) async {
     if (_isLoading) return;
-
     setState(() {
       _isLoading = true;
-      _imageFile = null;
+      _imageBytes = null;
     });
-
     try {
-      final XFile? pickedFile = await _picker.pickImage(
+      final selected = await _picker.pickImage(
         source: source,
-        imageQuality: 90,
+        imageQuality: 85,
+        maxWidth: 2000,
+        maxHeight: 2000,
       );
-
-      if (pickedFile != null) {
-        final imagePermanent = await _saveFilePermanently(pickedFile.path);
-
-        setState(() {
-          _imageFile = imagePermanent;
-          _pathImg = imagePermanent.path;
-        });
-
-        await _startPrediction();
-
-      } else {
-        setState(() => _isLoading = false);
+      if (selected == null) return;
+      final bytes = await selected.readAsBytes();
+      if (bytes.isEmpty || bytes.length > PredictionService.maxImageBytes) {
+        _showErrorDialog('Selecciona una imagen de hasta 12 MB.');
+        return;
       }
-    } catch (e) {
-      _showErrorDialog("Error capturando imagen: $e");
-      setState(() => _isLoading = false);
+      if (!mounted) return;
+      setState(() {
+        _imageBytes = bytes;
+        _imageContentType = selected.mimeType;
+      });
+      await _startPrediction();
+    } catch (_) {
+      _showErrorDialog('No se pudo abrir la imagen. Inténtalo de nuevo.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  //---------------------------------------------------------------------
-  // FUNCIÓN ELIMINADA: _processImage ya no es necesaria, el pre-procesamiento lo hace app.py
-  //---------------------------------------------------------------------
-
-  // CAMBIO 2: _startPrediction MODIFICADA para enviar la imagen como archivo (MultipartRequest)
   Future<void> _startPrediction() async {
-    if (_pathImg == null) return;
+    final bytes = _imageBytes;
+    if (bytes == null) return;
 
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => const Center(child: CircularProgressIndicator()),
     );
-
+    var dialogOpen = true;
     try {
-      // 1. Crear una solicitud MultipartRequest
       final request = http.MultipartRequest('POST', url);
-      
-      // 2. Adjuntar el archivo de imagen. El nombre del campo DEBE ser 'image'
-      // para coincidir con request.files["image"] en tu app.py
       request.files.add(
-        await http.MultipartFile.fromPath(
-          'image', // Clave del campo de archivo
-          _pathImg!,
-        ),
+        http.MultipartFile.fromBytes('image', bytes, filename: 'cerdo.jpg'),
       );
-
-      // 3. Enviar la solicitud y obtener la respuesta
       final streamedResponse = await request.send();
       final res = await http.Response.fromStream(streamedResponse);
-
+      if (!mounted) return;
       Navigator.pop(context);
+      dialogOpen = false;
 
       if (res.statusCode == 200) {
-    // La respuesta de app.py es: {"class": "destete", "confidence": 0.98}
-    final jsonPrediction = jsonDecode(res.body);
-
-    final detectedClass = jsonPrediction["class"] as String;
-    // La confianza viene como float (0.0 a 1.0)
-    final confidenceValue = jsonPrediction["confidence"] as double;
-
-    // AÑADIR ESTA LÍNEA AQUÍ
-    await _savePredictionLog(detectedClass); // Guarda el log en Firestore
-
-    _showPredictionResult(
-      true,
-      "Predicción Exitosa",
-      "Etapa detectada: ${detectedClass.toUpperCase()}\n"
-          "Confianza: ${(confidenceValue * 100).toStringAsFixed(2)}%",
-    );
-
-} else {
-        // Manejar errores como el 400 Bad Request que puede enviar el servidor
-        String errorMessage = "El servidor devolvió ${res.statusCode}.";
+        final jsonPrediction = jsonDecode(res.body);
+        final detectedClass = jsonPrediction['class'] as String;
+        final confidenceValue =
+            (jsonPrediction['confidence'] as num).toDouble();
+        var saved = true;
+        try {
+          await PredictionService().save(
+            stage: detectedClass,
+            confidence: confidenceValue,
+            image: bytes,
+            contentType: _imageContentType,
+          );
+        } catch (_) {
+          saved = false;
+        }
+        if (!mounted) return;
+        _showPredictionResult(
+          true,
+          'Predicción exitosa',
+          'Etapa detectada: ${detectedClass.toUpperCase()}\n'
+              'Confianza: ${(confidenceValue * 100).toStringAsFixed(2)}%'
+              '${saved ? '' : '\nNo se pudo guardar el resultado en el historial.'}',
+        );
+      } else {
+        String errorMessage = 'El servidor devolvió ${res.statusCode}.';
         try {
           final errorBody = jsonDecode(res.body);
-          if (errorBody.containsKey("error")) {
-            errorMessage = errorBody["error"];
-          }
+          if (errorBody['error'] is String) errorMessage = errorBody['error'];
         } catch (_) {
-          // Si no es JSON, mostrar el body crudo si es posible
-          errorMessage = "${res.statusCode}: ${res.body}";
+          // Se conserva el estado HTTP si la respuesta no es JSON.
         }
-
-        _showPredictionResult(
-          false,
-          "Error de API",
-          errorMessage,
-        );
+        _showPredictionResult(false, 'Error de API', errorMessage);
       }
-    } catch (e) {
-      Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      if (dialogOpen) Navigator.pop(context);
       _showPredictionResult(
         false,
-        "Error de Conexión",
-        "No se pudo contactar al servidor: $e",
+        'Error de conexión',
+        'No se pudo completar la predicción. Inténtalo de nuevo.',
       );
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
-  
-  // Dentro de la clase _CameraPageState...
 
-Future<void> _savePredictionLog(String stage) async {
-  final user = FirebaseAuth.instance.currentUser;
-  if (user == null) {
-    _showErrorDialog("Error: Usuario no autenticado para guardar log.");
-    return;
-  }
-
-  try {
-    // Referencia a la base de datos de Firestore
-    final db = FirebaseFirestore.instance;
-
-    // Crear un mapa de datos para el log
-    final logData = {
-      'user_id': user.uid, // ID del usuario que hizo la predicción
-      'stage_predicted': stage, // Etapa predicha (destete, crecimiento, engorda)
-      'timestamp': FieldValue.serverTimestamp(), // Fecha y hora del registro
-      // Puedes añadir más campos como 'image_url', 'confidence', etc.
-    };
-
-    // 1. Obtener la colección de logs del usuario
-    // Creamos una subcolección 'logs' dentro del documento del usuario.
-    // Asumimos que tienes una colección principal 'users' donde el ID del documento
-    // es el UID del usuario.
-
-    // Opción A: Guardar en una colección global 'prediction_logs'
-    await db.collection("prediction_logs").add(logData);
-    
-    // Opción B (Recomendada si quieres ver historial por usuario): 
-    // Guardar en la subcolección 'logs' del documento del usuario.
-    /*
-    await db.collection("users").doc(user.uid).collection("logs").add(logData);
-    */
-
-    print("Log de predicción guardado con éxito: $stage");
-
-  } catch (e) {
-    _showErrorDialog("Error al guardar el log de predicción en Firestore: $e");
-  }
-}
-  
   void _showPredictionResult(bool success, String title, String desc) {
     AlertType type = success ? AlertType.success : AlertType.error;
     Color buttonColor = success ? _secondaryGreen : _primaryColor;
@@ -214,14 +142,14 @@ Future<void> _savePredictionLog(String stage) async {
       desc: desc,
       buttons: [
         DialogButton(
+          onPressed: () => Navigator.pop(context),
+          color: buttonColor,
+          width: 120,
           child: Text(
             "OK",
             style: GoogleFonts.poppins(color: Colors.white, fontSize: 18),
           ),
-          onPressed: () => Navigator.pop(context),
-          color: buttonColor,
-          width: 120,
-        )
+        ),
       ],
     ).show();
   }
@@ -273,7 +201,10 @@ Future<void> _savePredictionLog(String stage) async {
                 subtitle: 'Usar la cámara para analizar un cerdo.',
                 icon: Icons.camera_alt_rounded,
                 color: _primaryColor,
-                onTap: _isLoading ? null : () => _pickAndPredictImage(ImageSource.camera),
+                onTap:
+                    _isLoading
+                        ? null
+                        : () => _pickAndPredictImage(ImageSource.camera),
                 isLoading: _isLoading,
                 tag: 'CÁMARA',
               ),
@@ -285,14 +216,17 @@ Future<void> _savePredictionLog(String stage) async {
                 subtitle: 'Selecciona una foto desde la galería.',
                 icon: Icons.photo_library_rounded,
                 color: _secondaryGreen,
-                onTap: _isLoading ? null : () => _pickAndPredictImage(ImageSource.gallery),
+                onTap:
+                    _isLoading
+                        ? null
+                        : () => _pickAndPredictImage(ImageSource.gallery),
                 isLoading: _isLoading,
                 tag: 'ARCHIVO',
               ),
 
               const SizedBox(height: 40),
 
-              if (_imageFile != null)
+              if (_imageBytes != null)
                 Column(
                   children: [
                     Text(
@@ -300,7 +234,12 @@ Future<void> _savePredictionLog(String stage) async {
                       style: GoogleFonts.poppins(fontSize: 15),
                     ),
                     const SizedBox(height: 10),
-                    Image.file(_imageFile!, width: 200, height: 200, fit: BoxFit.cover),
+                    Image.memory(
+                      _imageBytes!,
+                      width: 200,
+                      height: 200,
+                      fit: BoxFit.cover,
+                    ),
                   ],
                 ),
             ],
@@ -342,7 +281,7 @@ class _SelectionCard extends StatelessWidget {
           padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: color.withOpacity(0.3)),
+            border: Border.all(color: color.withValues(alpha: 0.3)),
           ),
           child: Row(
             children: [
@@ -352,14 +291,21 @@ class _SelectionCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title,
-                        style: GoogleFonts.poppins(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87)),
-                    Text(subtitle,
-                        style: GoogleFonts.poppins(
-                            fontSize: 14, color: Colors.black54)),
+                    Text(
+                      title,
+                      style: GoogleFonts.poppins(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: GoogleFonts.poppins(
+                        fontSize: 14,
+                        color: Colors.black54,
+                      ),
+                    ),
                   ],
                 ),
               ),

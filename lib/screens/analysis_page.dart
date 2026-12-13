@@ -1,290 +1,416 @@
-import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'data_page.dart'; // Asumo que DataPage es la pantalla de detalles
-
-// 1. IMPORTACIONES DE FIREBASE
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:intl/intl.dart'; // Para formatear el timestamp
+import 'package:flutter/material.dart';
 
-// NOTA: ELIMINAMOS 'package:../models/cerdo_model.dart' y la lista estática.
+import '../models/prediction_record.dart';
+import 'data_page.dart';
+import 'share_photos_page.dart';
+import 'prediction_image.dart';
+import '../services/prediction_service.dart';
 
-const Color _primaryColor = Color.fromARGB(255, 243, 33, 205);
-const Color _secondaryGreen = Color.fromARGB(255, 30, 130, 76);
-const Color _backgroundColor = Color(0xFFF7F7F7); // Definimos el color aquí
+const _ink = Color(0xff572c45);
+const _muted = Color(0xff816b78);
+const _canvas = Color(0xfffff3f8);
+const _pink = Color(0xffd22e8b);
 
-void main() {
-  // Asegúrate de inicializar Firebase en tu main.dart principal
-  // runApp(const MyApp());
-}
-
-// ... MyApp se mantiene igual ...
-
-class AnalysisPage extends StatelessWidget {
+class AnalysisPage extends StatefulWidget {
   const AnalysisPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    // Inicialización del formateador de fecha (Seguimos el patrón más simple)
-    final DateFormat dateFormat = DateFormat('dd/MM/yyyy HH:mm:ss');
-    final user = FirebaseAuth.instance.currentUser;
+  State<AnalysisPage> createState() => _AnalysisPageState();
+}
 
-    // 🛑 Manejar el caso de usuario no autenticado
-    if (user == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Historial')),
-        body: const Center(child: Text("Por favor, inicie sesión para ver el historial.")),
+class _AnalysisPageState extends State<AnalysisPage> {
+  String _search = '';
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _logs;
+
+  @override
+  void initState() {
+    super.initState();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      _logs =
+          FirebaseFirestore.instance
+              .collection('prediction_logs')
+              .where('user_id', isEqualTo: user.uid)
+              .orderBy('timestamp', descending: true)
+              .snapshots();
+    }
+  }
+
+  Future<void> _deleteRecord(PredictionRecord record) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('¿Eliminar este análisis?'),
+            content: const Text(
+              'Se borrarán el registro y su foto. Esta acción no se puede deshacer.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancelar'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Eliminar'),
+              ),
+            ],
+          ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await PredictionService().delete(record);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Análisis eliminado.')));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No se pudo eliminar el análisis. Inténtalo de nuevo.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _sharePhotos(List<PredictionRecord> records) async {
+    final available =
+        records.where((record) => record.imagePath != null).toList();
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('¿Quieres compartir tus fotos?'),
+            content: const Text(
+              'Puedes elegir cuáles aparecerán para otros usuarios de SmartSwine y retirar el acceso después.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Ahora no'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Elegir fotos'),
+              ),
+            ],
+          ),
+    );
+    if (proceed == true && mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => SharePhotosPage(records: available),
+        ),
       );
     }
-    
-    // 2. CONSULTA A FIRESTORE
-    final logsStream = FirebaseFirestore.instance
-        .collection('prediction_logs')
-        .where('user_id', isEqualTo: user.uid)
-        // Usamos el mismo orden que requiere el índice compuesto
-        .orderBy('timestamp', descending: true) 
-        .limit(20)
-        .snapshots();
+  }
 
+  @override
+  Widget build(BuildContext context) {
+    if (_logs == null) {
+      return const Scaffold(
+        body: Center(child: Text('Inicia sesión para consultar tu historial.')),
+      );
+    }
     return Scaffold(
+      backgroundColor: _canvas,
       appBar: AppBar(
-  backgroundColor: Colors.white,
-  elevation: 0,
-  automaticallyImplyLeading: false, // 🚫 Quita la flecha de regresar
-  title: Text(
-    'HISTORIAL DE ANÁLISIS',
-    style: GoogleFonts.poppins(
-      color: _primaryColor,
-      fontWeight: FontWeight.w700,
-      fontSize: 20,
-    ),
-  ),
-  centerTitle: true,
-),
-      body: Container(
-        color: _backgroundColor, // Usamos la constante
-        padding: const EdgeInsets.symmetric(horizontal: 20.0),
-        child: Column(
-          children: [
-            const SizedBox(height: 20),
-            
-            // 3. BARRA DE BÚSQUEDA (Se mantiene)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(15),
-                border: Border.all(color: Colors.grey.shade300, width: 1),
-                boxShadow: [
-                  BoxShadow(
-                    color: _primaryColor.withOpacity(0.1),
-                    spreadRadius: 1,
-                    blurRadius: 8,
-                    offset: const Offset(0, 4),
+        automaticallyImplyLeading: false,
+        backgroundColor: _canvas,
+        foregroundColor: _ink,
+        title: const Text(
+          'Historial',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 4, 20, 18),
+                  child: Text(
+                    'Tus análisis, en un solo lugar.',
+                    style: TextStyle(color: _muted, fontSize: 15),
                   ),
-                ],
-              ),
-              child: TextField(
-                style: GoogleFonts.poppins(),
-                decoration: InputDecoration(
-                  icon: const Icon(Icons.search_rounded, color: _primaryColor),
-                  hintText: 'Busca por etapa o fecha', // Texto hint actualizado
-                  hintStyle: GoogleFonts.poppins(color: Colors.grey),
-                  border: InputBorder.none,
                 ),
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // 4. STREAMBUILDER PARA CARGAR DATOS DE FIRESTORE
-            Expanded(
-              child: StreamBuilder<QuerySnapshot>(
-                stream: logsStream,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Center(child: Text('Error al cargar historial: ${snapshot.error}', textAlign: TextAlign.center,));
-                  }
-
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-
-                  final logs = snapshot.data!.docs;
-
-                  if (logs.isEmpty) {
-                    return Center(
-                      child: Text(
-                        'Aún no hay predicciones en tu historial.',
-                        style: GoogleFonts.poppins(fontSize: 18, color: Colors.grey),
-                        textAlign: TextAlign.center,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: TextField(
+                    onChanged:
+                        (value) => setState(
+                          () => _search = value.trim().toLowerCase(),
+                        ),
+                    decoration: InputDecoration(
+                      hintText: 'Buscar por etapa o fecha',
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        color: _muted,
                       ),
-                    );
-                  }
-                  
-                  // Título con conteo de registros
-                  return Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Registros (${logs.length})',
-                              style: GoogleFonts.poppins(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.black87,
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 16),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: _logs,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return const _HistoryNotice(
+                          icon: Icons.cloud_off_outlined,
+                          title: 'No pudimos cargar tu historial',
+                          subtitle: 'Revisa tu conexión e inténtalo de nuevo.',
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const Center(
+                          child: CircularProgressIndicator(color: _ink),
+                        );
+                      }
+                      final records =
+                          snapshot.data!.docs
+                              .map(
+                                (doc) => PredictionRecord.fromFirestore(
+                                  doc.id,
+                                  doc.data(),
+                                ),
+                              )
+                              .toList();
+                      if (records.isEmpty) {
+                        return const _HistoryNotice(
+                          icon: Icons.analytics_outlined,
+                          title: 'Aún no hay análisis',
+                          subtitle:
+                              'Tus predicciones aparecerán aquí cuando realices tu primer análisis.',
+                        );
+                      }
+                      final filtered =
+                          records
+                              .where(
+                                (record) =>
+                                    record.stage.toLowerCase().contains(
+                                      _search,
+                                    ) ||
+                                    record.dateLabel.toLowerCase().contains(
+                                      _search,
+                                    ),
+                              )
+                              .toList();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                            child: OutlinedButton.icon(
+                              onPressed: () => _sharePhotos(records),
+                              icon: const Icon(Icons.ios_share_rounded),
+                              label: const Text('Compartir mis fotos'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _pink,
                               ),
                             ),
-                            Icon(Icons.filter_list_rounded, color: _secondaryGreen, size: 24),
-                          ],
-                        ),
-                      ),
-                      
-                      Expanded(
-                        child: ListView.builder(
-                          itemCount: logs.length,
-                          itemBuilder: (context, index) {
-                            final doc = logs[index];
-                            final data = doc.data() as Map<String, dynamic>;
-                            
-                            // Obtener datos de Firestore
-                            final stage = data['stage_predicted'] as String? ?? 'Desconocida';
-                            final timestamp = data['timestamp'] as Timestamp?;
-                            final logId = doc.id; // Usamos el ID del documento como identificador
-
-                            String dateStr = timestamp != null 
-                                ? dateFormat.format(timestamp.toDate()) 
-                                : 'Fecha Desconocida';
-                                
-                            return GestureDetector(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    // Puedes pasar el ID del log a DataPage si esta es la página de detalles
-                                    builder: (context) => const DataPage(), 
-                                  ),
-                                );
-                              },
-                              child: HistoryListItem(
-                                // Adaptamos los datos al HistoryListItem
-                                id: logId, 
-                                stage: stage, // Nuevo campo
-                                date: dateStr,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(22, 24, 22, 12),
+                            child: Text(
+                              'RESULTADOS · ${filtered.length} DE ${records.length}',
+                              style: const TextStyle(
+                                color: _muted,
+                                fontSize: 11,
+                                letterSpacing: 1.2,
+                                fontWeight: FontWeight.w800,
                               ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
+                            ),
+                          ),
+                          if (filtered.isEmpty)
+                            const Expanded(
+                              child: _HistoryNotice(
+                                icon: Icons.search_off_rounded,
+                                title: 'Sin resultados',
+                                subtitle: 'Prueba con otra etapa o fecha.',
+                              ),
+                            )
+                          else
+                            Expanded(
+                              child: ListView.builder(
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  0,
+                                  20,
+                                  24,
+                                ),
+                                itemCount: filtered.length,
+                                itemBuilder: (context, index) {
+                                  final record = filtered[index];
+                                  return HistoryListItem(
+                                    record: record,
+                                    onDelete: () => _deleteRecord(record),
+                                    onTap:
+                                        () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute<void>(
+                                            builder:
+                                                (_) => DataPage(record: record),
+                                          ),
+                                        ),
+                                  );
+                                },
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-// 5. MODIFICACIÓN DEL WIDGET HistoryListItem
 class HistoryListItem extends StatelessWidget {
-  final String id; // Cambiamos a String para guardar el doc ID de Firestore
-  final String stage; // Nuevo campo: la etapa predicha
-  final String date;
-
   const HistoryListItem({
     super.key,
-    required this.id,
-    required this.stage, // Usamos stage en lugar de breed
-    required this.date,
+    required this.record,
+    required this.onTap,
+    this.onDelete,
   });
+  final PredictionRecord record;
+  final VoidCallback onTap;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 4,
-      margin: const EdgeInsets.only(bottom: 15.0),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: Container(
-        padding: const EdgeInsets.all(18.0),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: _primaryColor.withOpacity(0.1), width: 1),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: _secondaryGreen.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              // Icono que representa la etapa/log
-              child: Icon(Icons.analytics_rounded, size: 30, color: _secondaryGreen),
-            ),
-            const SizedBox(width: 15),
-
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    // Mostramos la etapa como título
-                    'Etapa: ${stage.toUpperCase()}',
-                    style: GoogleFonts.poppins(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 18,
-                      color: Colors.black87,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-
-                  Text(
-                    // Mostramos el ID del log (o puedes usar un nombre/raza si lo agregaste)
-                    'ID Registro: ${id.substring(0, 8)}...',
-                    style: GoogleFonts.poppins(
-                      fontWeight: FontWeight.w500,
-                      fontSize: 15,
-                      color: _primaryColor,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
               children: [
-                Text(
-                  // Fecha completa
-                  date.split(' ')[0],
-                  style: GoogleFonts.poppins(
-                    fontSize: 14,
-                    color: Colors.grey.shade600,
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: const Color(0xffe6efe8),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child:
+                      record.imagePath == null
+                          ? const Icon(Icons.pets_rounded, color: _ink)
+                          : PredictionImage(record: record),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        record.stageLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _ink,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        record.dateLabel,
+                        style: const TextStyle(color: _muted, fontSize: 13),
+                      ),
+                    ],
                   ),
                 ),
-                Text(
-                  // Hora
-                  date.split(' ')[1],
-                  style: GoogleFonts.poppins(
-                    fontSize: 14,
-                    color: Colors.grey.shade600,
+                if (record.shared)
+                  const Icon(Icons.public_rounded, size: 18, color: _pink),
+                if (onDelete != null)
+                  IconButton(
+                    tooltip: 'Eliminar análisis',
+                    onPressed: onDelete,
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: _pink,
+                    ),
+                  )
+                else
+                  const Icon(
+                    Icons.arrow_forward_rounded,
+                    color: _pink,
+                    size: 21,
                   ),
-                ),
-                const SizedBox(height: 8),
-                const Icon(Icons.arrow_forward_ios_rounded, color: Colors.grey, size: 18),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _HistoryNotice extends StatelessWidget {
+  const _HistoryNotice({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 42, color: _muted),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: _ink,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: _muted, height: 1.5),
+          ),
+        ],
+      ),
+    ),
+  );
 }
